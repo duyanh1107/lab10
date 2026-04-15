@@ -13,12 +13,37 @@ import argparse
 import json
 import os
 import sys
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
 ROOT = Path(__file__).resolve().parent
+
+
+def _load_fallback_rows() -> list[dict]:
+    snapshot_dir = ROOT / "artifacts" / "logs"
+    candidates = sorted(snapshot_dir.glob("embed_snapshot_*.json"))
+    if not candidates:
+        return []
+    payload = json.loads(candidates[-1].read_text(encoding="utf-8"))
+    return payload.get("rows", [])
+
+
+def _query_rows(rows: list[dict], text: str, top_k: int) -> tuple[list[str], list[dict]]:
+    q = set(re.findall(r"\w+", text.lower()))
+    ranked = []
+    for row in rows:
+        chunk = row.get("chunk_text", "")
+        t = set(re.findall(r"\w+", chunk.lower()))
+        score = len(q & t) / max(1, len(q))
+        ranked.append((score, row))
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    top = [row for score, row in ranked[:top_k] if score > 0]
+    docs = [row.get("chunk_text", "") for row in top]
+    metas = [{"doc_id": row.get("doc_id", "")} for row in top]
+    return docs, metas
 
 
 def main() -> int:
@@ -34,12 +59,12 @@ def main() -> int:
     p.add_argument("--top-k", type=int, default=5)
     args = p.parse_args()
 
+    use_fallback = False
     try:
         import chromadb
         from chromadb.utils import embedding_functions
     except ImportError:
-        print("pip install chromadb sentence-transformers", file=sys.stderr)
-        return 1
+        use_fallback = True
 
     qpath = Path(args.questions)
     qs = json.loads(qpath.read_text(encoding="utf-8"))
@@ -47,9 +72,19 @@ def main() -> int:
     collection_name = os.environ.get("CHROMA_COLLECTION", "day10_kb")
     model_name = os.environ.get("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 
-    client = chromadb.PersistentClient(path=db_path)
-    emb = embedding_functions.SentenceTransformerEmbeddingFunction(model_name=model_name)
-    col = client.get_collection(name=collection_name, embedding_function=emb)
+    rows = []
+    if not use_fallback:
+        client = chromadb.PersistentClient(path=db_path)
+        emb = embedding_functions.SentenceTransformerEmbeddingFunction(model_name=model_name)
+        try:
+            col = client.get_collection(name=collection_name, embedding_function=emb)
+        except Exception:
+            use_fallback = True
+    if use_fallback:
+        rows = _load_fallback_rows()
+        if not rows:
+            print("No chromadb collection and no local embed snapshot found", file=sys.stderr)
+            return 1
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -57,9 +92,12 @@ def main() -> int:
     with out.open("w", encoding="utf-8") as f:
         for q in qs:
             text = q["question"]
-            res = col.query(query_texts=[text], n_results=args.top_k)
-            docs = (res.get("documents") or [[]])[0]
-            metas = (res.get("metadatas") or [[]])[0]
+            if use_fallback:
+                docs, metas = _query_rows(rows, text, args.top_k)
+            else:
+                res = col.query(query_texts=[text], n_results=args.top_k)
+                docs = (res.get("documents") or [[]])[0]
+                metas = (res.get("metadatas") or [[]])[0]
             blob = " ".join(docs).lower()
             must_any = [x.lower() for x in q.get("must_contain_any", [])]
             forbidden = [x.lower() for x in q.get("must_not_contain", [])]

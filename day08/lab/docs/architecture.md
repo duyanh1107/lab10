@@ -1,136 +1,85 @@
-# Architecture — RAG Pipeline (Day 08 Lab)
+# Architecture - RAG Pipeline (Day 08 Lab)
 
-> Template: Điền vào các mục này khi hoàn thành từng sprint.
-> Deliverable của Documentation Owner.
+## 1. Overview
 
-## 1. Tổng quan kiến trúc
+The system is an internal assistant for CS and IT Helpdesk. It indexes five policy/support documents, retrieves grounded evidence for each user query, and returns short answers with citations instead of relying on free-form model memory.
 
-```
-[Raw Docs]
-    ↓
-[index.py: Preprocess → Chunk → Embed → Store]
-    ↓
-[ChromaDB Vector Store]
-    ↓
-[rag_answer.py: Query → Retrieve → Rerank → Generate]
-    ↓
-[Grounded Answer + Citation]
+```text
+Raw docs -> preprocess -> section chunking -> local JSON index
+User query -> dense/hybrid retrieve -> rerank/select -> grounded extractive answer
 ```
 
-**Mô tả ngắn gọn:**
-> TODO: Mô tả hệ thống trong 2-3 câu. Nhóm xây gì? Cho ai dùng? Giải quyết vấn đề gì?
+## 2. Indexing Pipeline
 
----
+| File | Source | Department | Chunks |
+|---|---|---|---|
+| `policy_refund_v4.txt` | `policy/refund-v4.pdf` | CS | section-based |
+| `sla_p1_2026.txt` | `support/sla-p1-2026.pdf` | IT | section-based |
+| `access_control_sop.txt` | `it/access-control-sop.md` | IT Security | section-based |
+| `it_helpdesk_faq.txt` | `support/helpdesk-faq.md` | IT | section-based |
+| `hr_leave_policy.txt` | `hr/leave-policy-2026.pdf` | HR | section-based |
 
-## 2. Indexing Pipeline (Sprint 1)
+| Parameter | Value | Reason |
+|---|---|---|
+| Chunk size | ~400 tokens | Large enough to keep one policy clause together |
+| Overlap | ~80 tokens | Keeps continuity across long sections |
+| Chunking strategy | heading first, paragraph fallback | Matches the structure of policy/SLA docs |
+| Metadata | source, section, effective_date, department, access | Supports citation, filtering, and freshness reasoning |
 
-### Tài liệu được index
-| File | Nguồn | Department | Số chunk |
-|------|-------|-----------|---------|
-| `policy_refund_v4.txt` | policy/refund-v4.pdf | CS | TODO |
-| `sla_p1_2026.txt` | support/sla-p1-2026.pdf | IT | TODO |
-| `access_control_sop.txt` | it/access-control-sop.md | IT Security | TODO |
-| `it_helpdesk_faq.txt` | support/helpdesk-faq.md | IT | TODO |
-| `hr_leave_policy.txt` | hr/leave-policy-2026.pdf | HR | TODO |
+Embedding is implemented as a deterministic local pseudo-vector so the lab stays runnable offline. The store is a local JSON index under `chroma_db/rag_lab_index.json`.
 
-### Quyết định chunking
-| Tham số | Giá trị | Lý do |
-|---------|---------|-------|
-| Chunk size | TODO tokens | TODO |
-| Overlap | TODO tokens | TODO |
-| Chunking strategy | Heading-based / paragraph-based | TODO |
-| Metadata fields | source, section, effective_date, department, access | Phục vụ filter, freshness, citation |
+## 3. Retrieval Pipeline
 
-### Embedding model
-- **Model**: TODO (OpenAI text-embedding-3-small / paraphrase-multilingual-MiniLM-L12-v2)
-- **Vector store**: ChromaDB (PersistentClient)
-- **Similarity metric**: Cosine
+### Baseline
 
----
-
-## 3. Retrieval Pipeline (Sprint 2 + 3)
-
-### Baseline (Sprint 2)
-| Tham số | Giá trị |
-|---------|---------|
-| Strategy | Dense (embedding similarity) |
+| Parameter | Value |
+|---|---|
+| Strategy | dense-style local vector + token overlap |
 | Top-k search | 10 |
 | Top-k select | 3 |
-| Rerank | Không |
+| Rerank | off |
 
-### Variant (Sprint 3)
-| Tham số | Giá trị | Thay đổi so với baseline |
-|---------|---------|------------------------|
-| Strategy | TODO (hybrid / dense) | TODO |
-| Top-k search | TODO | TODO |
-| Top-k select | TODO | TODO |
-| Rerank | TODO (cross-encoder / MMR) | TODO |
-| Query transform | TODO (expansion / HyDE / decomposition) | TODO |
+### Variant
 
-**Lý do chọn variant này:**
-> TODO: Giải thích tại sao chọn biến này để tune.
-> Ví dụ: "Chọn hybrid vì corpus có cả câu tự nhiên (policy) lẫn mã lỗi và tên chuyên ngành (SLA ticket P1, ERR-403)."
+| Parameter | Value | Change vs baseline |
+|---|---|---|
+| Strategy | hybrid | adds lexical retrieval and alias handling |
+| Top-k search | 10 | unchanged |
+| Top-k select | 3 | unchanged |
+| Rerank | on | rescoring by query-token overlap |
+| Query transform | expansion | helps alias queries like `Approval Matrix` |
 
----
+Hybrid + rerank was chosen because the corpus mixes natural-language procedures with exact labels such as `P1`, `Level 3`, and renamed documents.
 
-## 4. Generation (Sprint 2)
+## 4. Generation
 
-### Grounded Prompt Template
-```
-Answer only from the retrieved context below.
-If the context is insufficient, say you do not know.
-Cite the source field when possible.
-Keep your answer short, clear, and factual.
+The answer layer is grounded and extractive. Instead of free-form generation, it selects supporting sentences from retrieved chunks and appends citations like `[1]`.
 
-Question: {query}
+| Parameter | Value |
+|---|---|
+| Generation style | extractive grounded answer |
+| Temperature | 0 equivalent |
+| Max output | short factual answer |
+| Abstain rule | return `Không đủ dữ liệu...` when retrieval is weak |
 
-Context:
-[1] {source} | {section} | score={score}
-{chunk_text}
+## 5. Failure Modes
 
-[2] ...
+| Failure mode | Symptom | Check |
+|---|---|---|
+| Chunking too coarse | answer drifts across clauses | inspect `list_chunks()` |
+| Alias mismatch | expected doc not retrieved | compare dense vs hybrid |
+| Missing abstain | model invents unsupported answer | inspect low-score retrieval cases |
+| Stale source | wrong version phrase appears | verify metadata and source text |
 
-Answer:
-```
-
-### LLM Configuration
-| Tham số | Giá trị |
-|---------|---------|
-| Model | TODO (gpt-4o-mini / gemini-1.5-flash) |
-| Temperature | 0 (để output ổn định cho eval) |
-| Max tokens | 512 |
-
----
-
-## 5. Failure Mode Checklist
-
-> Dùng khi debug — kiểm tra lần lượt: index → retrieval → generation
-
-| Failure Mode | Triệu chứng | Cách kiểm tra |
-|-------------|-------------|---------------|
-| Index lỗi | Retrieve về docs cũ / sai version | `inspect_metadata_coverage()` trong index.py |
-| Chunking tệ | Chunk cắt giữa điều khoản | `list_chunks()` và đọc text preview |
-| Retrieval lỗi | Không tìm được expected source | `score_context_recall()` trong eval.py |
-| Generation lỗi | Answer không grounded / bịa | `score_faithfulness()` trong eval.py |
-| Token overload | Context quá dài → lost in the middle | Kiểm tra độ dài context_block |
-
----
-
-## 6. Diagram (tùy chọn)
-
-> TODO: Vẽ sơ đồ pipeline nếu có thời gian. Có thể dùng Mermaid hoặc drawio.
+## 6. Diagram
 
 ```mermaid
 graph LR
-    A[User Query] --> B[Query Embedding]
-    B --> C[ChromaDB Vector Search]
-    C --> D[Top-10 Candidates]
-    D --> E{Rerank?}
-    E -->|Yes| F[Cross-Encoder]
-    E -->|No| G[Top-3 Select]
-    F --> G
-    G --> H[Build Context Block]
-    H --> I[Grounded Prompt]
-    I --> J[LLM]
-    J --> K[Answer + Citation]
+    A[Docs] --> B[Preprocess]
+    B --> C[Chunk by Section]
+    C --> D[Local JSON Index]
+    E[User Query] --> F[Dense or Hybrid Retrieval]
+    F --> G[Rerank Top Candidates]
+    G --> H[Extractive Grounded Answer]
+    H --> I[Answer with Citation]
 ```

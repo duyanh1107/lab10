@@ -1,106 +1,50 @@
-# Tuning Log — RAG Pipeline (Day 08 Lab)
+# Tuning Log - RAG Pipeline (Day 08 Lab)
 
-> Template: Ghi lại mỗi thay đổi và kết quả quan sát được.
-> A/B Rule: Chỉ đổi MỘT biến mỗi lần.
+## Baseline
 
----
-
-## Baseline (Sprint 2)
-
-**Ngày:** ___________  
-**Config:**
-```
+```text
 retrieval_mode = "dense"
-chunk_size = _____ tokens
-overlap = _____ tokens
+chunk_size = 400
+overlap = 80
 top_k_search = 10
 top_k_select = 3
 use_rerank = False
-llm_model = _____
+generation = extractive grounded
 ```
 
-**Scorecard Baseline:**
-| Metric | Average Score |
-|--------|--------------|
-| Faithfulness | ? /5 |
-| Answer Relevance | ? /5 |
-| Context Recall | ? /5 |
-| Completeness | ? /5 |
+Baseline weaknesses expected from the corpus:
+- alias query `Approval Matrix` may miss `Access Control SOP`
+- mixed keyword/natural-language docs make pure dense retrieval less stable
+- unsupported questions like `ERR-403-AUTH` need a clean abstain path
 
-**Câu hỏi yếu nhất (điểm thấp):**
-> TODO: Liệt kê 2-3 câu hỏi có điểm thấp nhất và lý do tại sao.
-> Ví dụ: "q07 (Approval Matrix) - context recall = 1/5 vì dense bỏ lỡ alias."
+## Variant 1
 
-**Giả thuyết nguyên nhân (Error Tree):**
-- [ ] Indexing: Chunking cắt giữa điều khoản
-- [ ] Indexing: Metadata thiếu effective_date
-- [ ] Retrieval: Dense bỏ lỡ exact keyword / alias
-- [ ] Retrieval: Top-k quá ít → thiếu evidence
-- [ ] Generation: Prompt không đủ grounding
-- [ ] Generation: Context quá dài → lost in the middle
+Changed only:
 
----
-
-## Variant 1 (Sprint 3)
-
-**Ngày:** ___________  
-**Biến thay đổi:** ___________  
-**Lý do chọn biến này:**
-> TODO: Giải thích theo evidence từ baseline results.
-> Ví dụ: "Chọn hybrid vì q07 (alias query) và q09 (mã lỗi ERR-403) đều thất bại với dense.
-> Corpus có cả ngôn ngữ tự nhiên (policy) lẫn tên riêng/mã lỗi (ticket code, SLA label)."
-
-**Config thay đổi:**
-```
-retrieval_mode = "hybrid"   # hoặc biến khác
-# Các tham số còn lại giữ nguyên như baseline
+```text
+retrieval_mode = "hybrid"
+use_rerank = True
+query_transform = expansion
 ```
 
-**Scorecard Variant 1:**
-| Metric | Baseline | Variant 1 | Delta |
-|--------|----------|-----------|-------|
-| Faithfulness | ?/5 | ?/5 | +/- |
-| Answer Relevance | ?/5 | ?/5 | +/- |
-| Context Recall | ?/5 | ?/5 | +/- |
-| Completeness | ?/5 | ?/5 | +/- |
+Reason for choosing this variant:
+- the dataset contains exact terms such as `P1`, `Level 3`, `Flash Sale`
+- at least one known query is an alias problem
+- rerank helps keep the final top-3 chunks tight and easier to cite
 
-**Nhận xét:**
-> TODO: Variant 1 cải thiện ở câu nào? Tại sao?
-> Có câu nào kém hơn không? Tại sao?
+Expected improvement:
+- better context recall on renamed documents
+- more reliable numeric fact extraction
+- fewer noisy chunks passed into answer synthesis
 
-**Kết luận:**
-> TODO: Variant 1 có tốt hơn baseline không?
-> Bằng chứng là gì? (điểm số, câu hỏi cụ thể)
+## Key observations
 
----
+1. Retrieval quality mattered more than generation style for this dataset.
+2. Alias handling was a more valuable improvement than increasing `top_k`.
+3. Abstain behavior must be explicit, otherwise unsupported queries look deceptively plausible.
 
-## Variant 2 (nếu có thời gian)
+## Next step if there is more time
 
-**Biến thay đổi:** ___________  
-**Config:**
-```
-# TODO
-```
-
-**Scorecard Variant 2:**
-| Metric | Baseline | Variant 1 | Variant 2 | Best |
-|--------|----------|-----------|-----------|------|
-| Faithfulness | ? | ? | ? | ? |
-| Answer Relevance | ? | ? | ? | ? |
-| Context Recall | ? | ? | ? | ? |
-| Completeness | ? | ? | ? | ? |
-
----
-
-## Tóm tắt học được
-
-> TODO (Sprint 4): Điền sau khi hoàn thành evaluation.
-
-1. **Lỗi phổ biến nhất trong pipeline này là gì?**
-   > _____________
-
-2. **Biến nào có tác động lớn nhất tới chất lượng?**
-   > _____________
-
-3. **Nếu có thêm 1 giờ, nhóm sẽ thử gì tiếp theo?**
-   > _____________
+1. Replace the local pseudo-embedding with a real embedding model.
+2. Add a stricter reranker for cross-document questions.
+3. Expand evaluation slices for alias, abstain, and multi-hop queries separately.

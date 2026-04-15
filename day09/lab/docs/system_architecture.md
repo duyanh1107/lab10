@@ -1,148 +1,63 @@
-# System Architecture — Lab Day 09
+# System Architecture - Lab Day 09
 
-**Nhóm:** ___________  
-**Ngày:** ___________  
-**Version:** 1.0
+## 1. Overview
 
----
+The system uses the Supervisor-Worker pattern. The supervisor classifies each task, sends retrieval-heavy questions to the retrieval worker, sends policy/access questions to the policy worker, and always finishes with a grounded synthesis worker.
 
-## 1. Tổng quan kiến trúc
+## 2. Pipeline
 
-> Mô tả ngắn hệ thống của nhóm: chọn pattern gì, gồm những thành phần nào.
-
-**Pattern đã chọn:** Supervisor-Worker  
-**Lý do chọn pattern này (thay vì single agent):**
-
-_________________
-
----
-
-## 2. Sơ đồ Pipeline
-
-> Vẽ sơ đồ pipeline dưới dạng text, Mermaid diagram, hoặc ASCII art.
-> Yêu cầu tối thiểu: thể hiện rõ luồng từ input → supervisor → workers → output.
-
-**Ví dụ (ASCII art):**
-```
-User Request
-     │
-     ▼
-┌──────────────┐
-│  Supervisor  │  ← route_reason, risk_high, needs_tool
-└──────┬───────┘
-       │
-   [route_decision]
-       │
-  ┌────┴────────────────────┐
-  │                         │
-  ▼                         ▼
-Retrieval Worker     Policy Tool Worker
-  (evidence)           (policy check + MCP)
-  │                         │
-  └─────────┬───────────────┘
-            │
-            ▼
-      Synthesis Worker
-        (answer + cite)
-            │
-            ▼
-         Output
+```text
+User request
+  -> Supervisor
+  -> retrieval_worker or policy_tool_worker
+  -> synthesis_worker
+  -> final answer + trace
 ```
 
-**Sơ đồ thực tế của nhóm:**
+Policy questions may also call MCP mock tools:
+- `search_kb`
+- `get_ticket_info`
+- `check_access_permission`
+- `create_ticket`
 
-```
-[NHÓM ĐIỀN VÀO ĐÂY]
-```
+## 3. Component Roles
 
----
+| Component | Responsibility |
+|---|---|
+| `graph.py` | route decision, risk flags, trace envelope |
+| `workers/retrieval.py` | retrieve local evidence chunks |
+| `workers/policy_tool.py` | detect exceptions, temporal notes, MCP tool calls |
+| `workers/synthesis.py` | produce short grounded answer with citations |
+| `mcp_server.py` | expose external-like capabilities through a stable tool interface |
 
-## 3. Vai trò từng thành phần
+## 4. Shared State
 
-### Supervisor (`graph.py`)
+Important fields in `AgentState`:
+- `task`
+- `supervisor_route`
+- `route_reason`
+- `risk_high`
+- `needs_tool`
+- `retrieved_chunks`
+- `retrieved_sources`
+- `policy_result`
+- `mcp_tools_used`
+- `final_answer`
+- `confidence`
+- `history`
+- `worker_io_logs`
 
-| Thuộc tính | Mô tả |
-|-----------|-------|
-| **Nhiệm vụ** | ___________________ |
-| **Input** | ___________________ |
-| **Output** | supervisor_route, route_reason, risk_high, needs_tool |
-| **Routing logic** | ___________________ |
-| **HITL condition** | ___________________ |
+## 5. Why This Is Better Than Day 08
 
-### Retrieval Worker (`workers/retrieval.py`)
+| Topic | Day 08 | Day 09 |
+|---|---|---|
+| Routing visibility | implicit | explicit `route_reason` |
+| Debugging | inspect one big pipeline | inspect each worker separately |
+| MCP/tool extension | hard-coded | add new tool behind `dispatch_tool()` |
+| Policy logic | mixed into retrieval/generation | isolated in its own worker |
 
-| Thuộc tính | Mô tả |
-|-----------|-------|
-| **Nhiệm vụ** | ___________________ |
-| **Embedding model** | ___________________ |
-| **Top-k** | ___________________ |
-| **Stateless?** | Yes / No |
+## 6. Known Limits
 
-### Policy Tool Worker (`workers/policy_tool.py`)
-
-| Thuộc tính | Mô tả |
-|-----------|-------|
-| **Nhiệm vụ** | ___________________ |
-| **MCP tools gọi** | ___________________ |
-| **Exception cases xử lý** | ___________________ |
-
-### Synthesis Worker (`workers/synthesis.py`)
-
-| Thuộc tính | Mô tả |
-|-----------|-------|
-| **LLM model** | ___________________ |
-| **Temperature** | ___________________ |
-| **Grounding strategy** | ___________________ |
-| **Abstain condition** | ___________________ |
-
-### MCP Server (`mcp_server.py`)
-
-| Tool | Input | Output |
-|------|-------|--------|
-| search_kb | query, top_k | chunks, sources |
-| get_ticket_info | ticket_id | ticket details |
-| check_access_permission | access_level, requester_role | can_grant, approvers |
-| ___________________ | ___________________ | ___________________ |
-
----
-
-## 4. Shared State Schema
-
-> Liệt kê các fields trong AgentState và ý nghĩa của từng field.
-
-| Field | Type | Mô tả | Ai đọc/ghi |
-|-------|------|-------|-----------|
-| task | str | Câu hỏi đầu vào | supervisor đọc |
-| supervisor_route | str | Worker được chọn | supervisor ghi |
-| route_reason | str | Lý do route | supervisor ghi |
-| retrieved_chunks | list | Evidence từ retrieval | retrieval ghi, synthesis đọc |
-| policy_result | dict | Kết quả kiểm tra policy | policy_tool ghi, synthesis đọc |
-| mcp_tools_used | list | Tool calls đã thực hiện | policy_tool ghi |
-| final_answer | str | Câu trả lời cuối | synthesis ghi |
-| confidence | float | Mức tin cậy | synthesis ghi |
-| ___________________ | ___________________ | ___________________ | ___________________ |
-
----
-
-## 5. Lý do chọn Supervisor-Worker so với Single Agent (Day 08)
-
-| Tiêu chí | Single Agent (Day 08) | Supervisor-Worker (Day 09) |
-|----------|----------------------|--------------------------|
-| Debug khi sai | Khó — không rõ lỗi ở đâu | Dễ hơn — test từng worker độc lập |
-| Thêm capability mới | Phải sửa toàn prompt | Thêm worker/MCP tool riêng |
-| Routing visibility | Không có | Có route_reason trong trace |
-| ___________________ | ___________________ | ___________________ |
-
-**Nhóm điền thêm quan sát từ thực tế lab:**
-
-_________________
-
----
-
-## 6. Giới hạn và điểm cần cải tiến
-
-> Nhóm mô tả những điểm hạn chế của kiến trúc hiện tại.
-
-1. ___________________
-2. ___________________
-3. ___________________
+1. Routing is still keyword-based, not classifier-based.
+2. Retrieval is lexical and local, so semantic recall is limited.
+3. Multi-hop reasoning is mostly template/rule-driven rather than true compositional planning.

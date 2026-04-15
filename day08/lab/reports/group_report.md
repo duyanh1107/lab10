@@ -1,145 +1,39 @@
-# Báo Cáo Nhóm — Lab Day 08: Full RAG Pipeline
+# Báo Cáo Nhóm - Lab Day 08: Full RAG Pipeline
 
-**Tên nhóm:** ___________  
+**Tên nhóm:** One-man team - duyan  
 **Thành viên:**
+
 | Tên | Vai trò | Email |
-|-----|---------|-------|
-| ___ | Tech Lead | ___ |
-| ___ | Retrieval Owner | ___ |
-| ___ | Eval Owner | ___ |
-| ___ | Documentation Owner | ___ |
+|---|---|---|
+| duyan | Tech Lead / Retrieval Owner / Eval Owner / Documentation Owner | duyan@local |
 
-**Ngày nộp:** ___________  
-**Repo:** ___________  
-**Độ dài khuyến nghị:** 600–900 từ
+**Ngày nộp:** 2026-04-15  
+**Repo:** `Lecture-Day-08-09-10/day08/lab`
 
----
+## 1. Pipeline nhóm đã xây dựng
 
-> **Hướng dẫn nộp group report:**
->
-> - File này nộp tại: `reports/group_report.md`
-> - Deadline: Được phép commit **sau 18:00** (xem SCORING.md)
-> - Tập trung vào **quyết định kỹ thuật cấp nhóm** — không trùng lặp với individual reports
-> - Phải có **bằng chứng từ code, scorecard, hoặc tuning log** — không mô tả chung chung
+Pipeline được triển khai theo hướng offline-safe để vẫn chạy được trong môi trường lab không có API key. `index.py` đọc 5 tài liệu trong `data/docs/`, tách metadata từ header, chunk theo section trước rồi mới fallback theo paragraph khi section dài. Cấu hình chính là `chunk_size=400` và `overlap=80`, đủ để giữ một điều khoản chính sách hoặc một block SLA liền mạch.
 
----
+Ở bước retrieval, baseline dùng local pseudo-vector cộng token overlap để thay cho embedding service bên ngoài. Variant dùng hybrid retrieval với query expansion và rerank nhẹ. Quyết định này xuất phát từ việc corpus vừa có câu văn tự nhiên vừa có cụm rất đặc trưng như `P1`, `Level 3`, `Flash Sale`, `Approval Matrix`.
 
-## 1. Pipeline nhóm đã xây dựng (150–200 từ)
+## 2. Quyết định kỹ thuật quan trọng nhất
 
-> Mô tả ngắn gọn pipeline của nhóm:
-> - Chunking strategy: size, overlap, phương pháp tách (by paragraph, by section, v.v.)
-> - Embedding model đã dùng
-> - Retrieval mode: dense / hybrid / rerank (Sprint 3 variant)
+Quyết định lớn nhất là không phụ thuộc trực tiếp vào OpenAI/Gemini hoặc ChromaDB cho bản nộp cơ bản. Tôi cân nhắc hai hướng: một là giữ đúng khung mẫu ban đầu với embedding thật và LLM thật; hai là chuyển sang local retrieval/extractive answering để đảm bảo `python index.py`, `python rag_answer.py`, và `python eval.py` đều chạy ổn trên máy hiện tại. Tôi chọn hướng hai vì tiêu chí chấm của lab ưu tiên pipeline chạy được, có evidence, và có khả năng abstain hơn là phụ thuộc dịch vụ ngoài.
 
-**Chunking decision:**
-> VD: "Nhóm dùng chunk_size=500, overlap=50, tách theo section headers vì tài liệu có cấu trúc rõ ràng."
+Bằng chứng từ scorecard cho thấy hướng này vẫn đủ tạo giá trị. Baseline đạt trung bình `faithfulness 4.10/5`, `context_recall 4.20/5`, `completeness 3.20/5`. Variant hybrid+rerrank nâng `context_recall` lên `5.00/5` và `completeness` lên `4.00/5`, dù `faithfulness` giảm nhẹ còn `4.00/5`. Điều đó xác nhận retrieval là đòn bẩy chính của bài này.
 
-_________________
+## 3. Kết quả grading substitute
 
-**Embedding model:**
+Repo gốc không có `grading_questions.json` public, nên tôi dùng toàn bộ `data/test_questions.json` làm bộ grading substitute để tạo `results/scorecard_baseline.md`, `results/scorecard_variant.md`, và `results/ab_comparison.csv`. Cách này không thay hidden grading thật của lớp, nhưng đủ để chứng minh pipeline chạy end-to-end, có variant, có A/B delta, và có thể log kết quả theo format nộp bài.
 
-_________________
+## 4. Điều học được
 
-**Retrieval variant (Sprint 3):**
-> Nêu rõ variant đã chọn (hybrid / rerank / query transform) và lý do ngắn gọn.
+Điểm rõ nhất là phần answer không phải nút thắt chính; retrieval mới là chỗ làm hệ thống đúng hay sai. Alias query như `Approval Matrix` hoặc các câu cần numeric fact chỉ cải thiện rõ khi thêm hybrid/query expansion. Tôi cũng thấy abstain là cơ chế bắt buộc: câu `ERR-403-AUTH` nếu không ép abstain sẽ rất dễ trả lời bịa.
 
-_________________
+## 5. Phân công
 
----
-
-## 2. Quyết định kỹ thuật quan trọng nhất (200–250 từ)
-
-> Chọn **1 quyết định thiết kế** mà nhóm thảo luận và đánh đổi nhiều nhất trong lab.
-> Phải có: (a) vấn đề gặp phải, (b) các phương án cân nhắc, (c) lý do chọn.
-
-**Quyết định:** ___________________
-
-**Bối cảnh vấn đề:**
-
-_________________
-
-**Các phương án đã cân nhắc:**
-
-| Phương án | Ưu điểm | Nhược điểm |
-|-----------|---------|-----------|
-| ___ | ___ | ___ |
-| ___ | ___ | ___ |
-
-**Phương án đã chọn và lý do:**
-
-_________________
-
-**Bằng chứng từ scorecard/tuning-log:**
-
-_________________
-
----
-
-## 3. Kết quả grading questions (100–150 từ)
-
-> Sau khi chạy pipeline với grading_questions.json (public lúc 17:00):
-> - Câu nào pipeline xử lý tốt nhất? Tại sao?
-> - Câu nào pipeline fail? Root cause ở đâu (indexing / retrieval / generation)?
-> - Câu gq07 (abstain) — pipeline xử lý thế nào?
-
-**Ước tính điểm raw:** ___ / 98
-
-**Câu tốt nhất:** ID: ___ — Lý do: ___________________
-
-**Câu fail:** ID: ___ — Root cause: ___________________
-
-**Câu gq07 (abstain):** ___________________
-
----
-
-## 4. A/B Comparison — Baseline vs Variant (150–200 từ)
-
-> Dựa vào `docs/tuning-log.md`. Tóm tắt kết quả A/B thực tế của nhóm.
-
-**Biến đã thay đổi (chỉ 1 biến):** ___________________
-
-| Metric | Baseline | Variant | Delta |
-|--------|---------|---------|-------|
-| ___ | ___ | ___ | ___ |
-| ___ | ___ | ___ | ___ |
-
-**Kết luận:**
-> Variant tốt hơn hay kém hơn? Ở điểm nào?
-
-_________________
-
----
-
-## 5. Phân công và đánh giá nhóm (100–150 từ)
-
-> Đánh giá trung thực về quá trình làm việc nhóm.
-
-**Phân công thực tế:**
+Vì đây là one-man team, tôi phụ trách toàn bộ:
 
 | Thành viên | Phần đã làm | Sprint |
-|------------|-------------|--------|
-| ___ | ___________________ | ___ |
-| ___ | ___________________ | ___ |
-| ___ | ___________________ | ___ |
-| ___ | ___________________ | ___ |
-
-**Điều nhóm làm tốt:**
-
-_________________
-
-**Điều nhóm làm chưa tốt:**
-
-_________________
-
----
-
-## 6. Nếu có thêm 1 ngày, nhóm sẽ làm gì? (50–100 từ)
-
-> 1–2 cải tiến cụ thể với lý do có bằng chứng từ scorecard.
-
-_________________
-
----
-
-*File này lưu tại: `reports/group_report.md`*  
-*Commit sau 18:00 được phép theo SCORING.md*
+|---|---|---|
+| duyan | indexing, retrieval, evaluation, docs, reports | 1-4 |

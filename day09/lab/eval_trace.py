@@ -18,12 +18,16 @@ import json
 import os
 import sys
 import argparse
+import re
 from datetime import datetime
 from typing import Optional
 
 # Import graph
 sys.path.insert(0, os.path.dirname(__file__))
 from graph import run_graph, save_trace
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 # ─────────────────────────────────────────────
@@ -185,7 +189,7 @@ def analyze_traces(traces_dir: str = "artifacts/traces") -> dict:
 
     traces = []
     for fname in trace_files:
-        with open(os.path.join(traces_dir, fname)) as f:
+        with open(os.path.join(traces_dir, fname), encoding="utf-8") as f:
             traces.append(json.load(f))
 
     # Compute metrics
@@ -235,42 +239,86 @@ def analyze_traces(traces_dir: str = "artifacts/traces") -> dict:
 # 4. Compare Single vs Multi Agent
 # ─────────────────────────────────────────────
 
+def _load_day08_baseline(day08_root: str) -> dict:
+    """Load best-effort Day 08 baseline metrics from generated artifacts."""
+    grading_path = os.path.join(day08_root, "logs", "grading_run.json")
+    scorecard_path = os.path.join(day08_root, "results", "scorecard_variant.md")
+
+    total_questions = 0
+    abstain_count = 0
+    completeness_avg = None
+    context_recall_avg = None
+
+    if os.path.exists(grading_path):
+        with open(grading_path, encoding="utf-8") as f:
+            grading_records = json.load(f)
+        total_questions = len(grading_records)
+        abstain_markers = (
+            "không tìm thấy thông tin",
+            "không nêu",
+            "hãy liên hệ",
+            "không có thông tin",
+        )
+        abstain_count = sum(
+            1
+            for record in grading_records
+            if any(marker in record.get("answer", "").lower() for marker in abstain_markers)
+        )
+
+    if os.path.exists(scorecard_path):
+        with open(scorecard_path, encoding="utf-8") as f:
+            scorecard_text = f.read()
+        completeness_match = re.search(r"\|\s*completeness\s*\|\s*([0-9.]+)/5\s*\|", scorecard_text)
+        context_match = re.search(r"\|\s*context_recall\s*\|\s*([0-9.]+)/5\s*\|", scorecard_text)
+        if completeness_match:
+            completeness_avg = float(completeness_match.group(1))
+        if context_match:
+            context_recall_avg = float(context_match.group(1))
+
+    baseline = {
+        "total_questions": total_questions,
+        "avg_confidence": None,
+        "avg_latency_ms": None,
+        "abstain_rate": f"{abstain_count}/{total_questions} ({round(100 * abstain_count / total_questions)}%)" if total_questions else "n/a",
+        "multi_hop_accuracy": "not directly instrumented in Day 08",
+        "completeness_avg": completeness_avg,
+        "context_recall_avg": context_recall_avg,
+    }
+    return baseline
+
 def compare_single_vs_multi(
     multi_traces_dir: str = "artifacts/traces",
-    day08_results_file: Optional[str] = None,
+    day08_root: Optional[str] = None,
 ) -> dict:
     """
     So sánh Day 08 (single agent RAG) vs Day 09 (multi-agent).
-
-    TODO Sprint 4: Điền kết quả thực tế từ Day 08 vào day08_baseline.
 
     Returns:
         dict của comparison metrics
     """
     multi_metrics = analyze_traces(multi_traces_dir)
+    day08_root = day08_root or os.path.normpath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "day08", "lab")
+    )
+    day08_baseline = _load_day08_baseline(day08_root)
 
-    # TODO: Load Day 08 results nếu có
-    # Nếu không có, dùng baseline giả lập để format
-    day08_baseline = {
-        "total_questions": 15,
-        "avg_confidence": 0.0,          # TODO: Điền từ Day 08 eval.py
-        "avg_latency_ms": 0,            # TODO: Điền từ Day 08
-        "abstain_rate": "?",            # TODO: Điền từ Day 08
-        "multi_hop_accuracy": "?",      # TODO: Điền từ Day 08
-    }
+    latency_delta = "n/a (Day 08 baseline did not log latency)"
+    if day08_baseline.get("avg_latency_ms") not in (None, "n/a") and multi_metrics.get("avg_latency_ms") is not None:
+        latency_delta = multi_metrics["avg_latency_ms"] - day08_baseline["avg_latency_ms"]
 
-    if day08_results_file and os.path.exists(day08_results_file):
-        with open(day08_results_file) as f:
-            day08_baseline = json.load(f)
+    accuracy_delta = "Day 09 adds routing and tool traces; direct apples-to-apples grading was not instrumented"
+    completeness_avg = day08_baseline.get("completeness_avg")
+    if completeness_avg is not None:
+        accuracy_delta = f"Day 08 completeness baseline: {completeness_avg}/5; Day 09 emphasizes traceability over scorecard-style grading"
 
     comparison = {
         "generated_at": datetime.now().isoformat(),
         "day08_single_agent": day08_baseline,
         "day09_multi_agent": multi_metrics,
         "analysis": {
-            "routing_visibility": "Day 09 có route_reason cho từng câu → dễ debug hơn Day 08",
-            "latency_delta": "TODO: Điền delta latency thực tế",
-            "accuracy_delta": "TODO: Điền delta accuracy thực tế từ grading",
+            "routing_visibility": "Day 09 có route_reason cho từng câu nên debug dễ hơn Day 08.",
+            "latency_delta": latency_delta,
+            "accuracy_delta": accuracy_delta,
             "debuggability": "Multi-agent: có thể test từng worker độc lập. Single-agent: không thể.",
             "mcp_benefit": "Day 09 có thể extend capability qua MCP không cần sửa core. Day 08 phải hard-code.",
         },

@@ -1,44 +1,43 @@
-# Kiến trúc pipeline — Lab Day 10
+# Pipeline Architecture - Lab Day 10
 
-**Nhóm:** _______________  
-**Cập nhật:** _______________
+## 1. Flow
 
----
-
-## 1. Sơ đồ luồng (bắt buộc có 1 diagram: Mermaid / ASCII)
-
+```text
+raw CSV export
+  -> clean_rows()
+  -> cleaned CSV + quarantine CSV
+  -> run_expectations()
+  -> embed snapshot to Chroma
+  -> manifest + freshness check
+  -> serve Day 08 / Day 09 retrieval
 ```
-raw export (CSV/API/…)  →  clean  →  validate (expectations)  →  embed (Chroma)  →  serving (Day 08/09)
-```
 
-> Vẽ thêm: điểm đo **freshness**, chỗ ghi **run_id**, và file **quarantine**.
+Observability points:
+- `run_id` is generated per run
+- quarantine rows are written to `artifacts/quarantine/`
+- manifests are written to `artifacts/manifests/`
+- freshness is checked from the manifest publish boundary
 
----
+## 2. Responsibility Boundaries
 
-## 2. Ranh giới trách nhiệm
+| Component | Input | Output | Owner |
+|---|---|---|---|
+| Ingest | raw CSV export | in-memory rows | ingestion owner |
+| Transform | raw rows | cleaned rows + quarantine rows | cleaning/quality owner |
+| Quality | cleaned rows | expectation results + halt decision | quality owner |
+| Embed | cleaned CSV | Chroma snapshot | embed owner |
+| Monitor | manifest | PASS/WARN/FAIL freshness signal | monitoring owner |
 
-| Thành phần | Input | Output | Owner nhóm |
-|------------|-------|--------|--------------|
-| Ingest | … | … | … |
-| Transform | … | … | … |
-| Quality | … | … | … |
-| Embed | … | … | … |
-| Monitor | … | … | … |
+## 3. Idempotency
 
----
+Embedding uses stable `chunk_id` values and upserts them into the collection. Before publishing, the pipeline prunes chunk IDs that are no longer present in the cleaned snapshot, which prevents stale vectors from surviving across reruns.
 
-## 3. Idempotency & rerun
+## 4. Relation To Day 09
 
-> Mô tả: upsert theo `chunk_id` hay strategy khác? Rerun 2 lần có duplicate vector không?
+Day 10 is the data-preparation layer for the same knowledge base used by Day 08 and Day 09. If the cleaned export is stale or dirty, both the single-agent RAG flow and the supervisor-worker flow will retrieve bad evidence.
 
----
+## 5. Known Risks
 
-## 4. Liên hệ Day 09
-
-> Pipeline này cung cấp / làm mới corpus cho retrieval trong `day09/lab` như thế nào? (cùng `data/docs/` hay export riêng?)
-
----
-
-## 5. Rủi ro đã biết
-
-- …
+1. Cleaning rules are still mostly hard-coded.
+2. The pipeline assumes one canonical raw CSV shape.
+3. Freshness uses publish/export timestamps only; it does not read source-system watermarks.

@@ -1,0 +1,49 @@
+{
+  "run_id": "ci-smoke3",
+  "embedding_backend": "local_snapshot_fallback",
+  "count": 6,
+  "rows": [
+    {
+      "chunk_id": "policy_refund_v4_1_3b11f30cc4b49d25",
+      "doc_id": "policy_refund_v4",
+      "chunk_text": "Yêu cầu được gửi trong vòng 7 ngày làm việc kể từ thời điểm xác nhận đơn hàng.",
+      "effective_date": "2026-02-01",
+      "exported_at": "2026-04-10T08:00:00"
+    },
+    {
+      "chunk_id": "policy_refund_v4_2_c96089a43e33aa9d",
+      "doc_id": "policy_refund_v4",
+      "chunk_text": "Yêu cầu hoàn tiền được chấp nhận trong vòng 7 ngày làm việc kể từ xác nhận đơn (ghi chú: bản sync cũ policy-v3 — lỗi migration). [cleaned: stale_refund_window]",
+      "effective_date": "2026-02-01",
+      "exported_at": "2026-04-10T08:00:00"
+    },
+    {
+      "chunk_id": "sla_p1_2026_3_ab622211ba880896",
+      "doc_id": "sla_p1_2026",
+      "chunk_text": "Ticket P1 có SLA phản hồi ban đầu 15 phút và resolution trong 4 giờ.",
+      "effective_date": "2026-02-01",
+      "exported_at": "2026-04-10T08:00:00"
+    },
+    {
+      "chunk_id": "it_helpdesk_faq_4_ba09094c6802344b",
+      "doc_id": "it_helpdesk_faq",
+      "chunk_text": "Tài khoản bị khóa sau 5 lần đăng nhập sai liên tiếp.",
+      "effective_date": "2026-02-01",
+      "exported_at": "2026-04-10T08:00:00"
+    },
+    {
+      "chunk_id": "hr_leave_policy_5_818ac82ac90f32fc",
+      "doc_id": "hr_leave_policy",
+      "chunk_text": "Nhân viên dưới 3 năm kinh nghiệm được 12 ngày phép năm theo chính sách 2026.",
+      "effective_date": "2026-02-01",
+      "exported_at": "2026-04-10T08:00:00"
+    },
+    {
+      "chunk_id": "it_helpdesk_faq_6_76d38c1b20d4459f",
+      "doc_id": "it_helpdesk_faq",
+      "chunk_text": "FAQ bổ sung: đổi mật khẩu qua portal self-service có thể mất tối đa 24 giờ để đồng bộ toàn hệ thống.",
+      "effective_date": "2026-02-01",
+      "exported_at": "2026-04-10T08:00:00"
+    }
+  ]
+}

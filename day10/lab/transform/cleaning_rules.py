@@ -25,10 +25,15 @@ ALLOWED_DOC_IDS = frozenset(
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DMY_SLASH = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
+_ISO_TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 
 
 def _norm_text(s: str) -> str:
     return " ".join((s or "").strip().split()).lower()
+
+
+def _strip_control_chars(s: str) -> str:
+    return (s or "").replace("\ufeff", "").replace("\u200b", "").strip()
 
 
 def _stable_chunk_id(doc_id: str, chunk_text: str, seq: int) -> str:
@@ -51,6 +56,15 @@ def _normalize_effective_date(raw: str) -> Tuple[str, str]:
         dd, mm, yyyy = m.group(1), m.group(2), m.group(3)
         return f"{yyyy}-{mm}-{dd}", ""
     return "", "invalid_effective_date_format"
+
+
+def _normalize_exported_at(raw: str) -> Tuple[str, str]:
+    s = _strip_control_chars(raw)
+    if not s:
+        return "", "missing_exported_at"
+    if _ISO_TS.match(s):
+        return s, ""
+    return "", "invalid_exported_at_format"
 
 
 def load_raw_csv(path: Path) -> List[Dict[str, str]]:
@@ -84,10 +98,20 @@ def clean_rows(
     seq = 0
 
     for raw in rows:
-        doc_id = raw.get("doc_id", "")
-        text = raw.get("chunk_text", "")
+        doc_id = _strip_control_chars(raw.get("doc_id", "")).lower()
+        text = _strip_control_chars(raw.get("chunk_text", ""))
         eff_raw = raw.get("effective_date", "")
-        exported_at = raw.get("exported_at", "")
+        exported_at_raw = raw.get("exported_at", "")
+
+        # Extended rule 1: strip BOM/zero-width and normalize doc_id casing.
+        # Extended rule 2: normalize exported_at and quarantine malformed timestamps.
+        # Extended rule 3: normalize whitespace/dashes inside chunk text before dedupe.
+        text = text.replace("–", "-").replace("—", "-")
+        text = " ".join(text.split())
+        exported_at, exported_err = _normalize_exported_at(exported_at_raw)
+        if exported_err:
+            quarantine.append({**raw, "reason": exported_err})
+            continue
 
         if doc_id not in ALLOWED_DOC_IDS:
             quarantine.append({**raw, "reason": "unknown_doc_id"})
@@ -137,7 +161,7 @@ def clean_rows(
                 "doc_id": doc_id,
                 "chunk_text": fixed_text,
                 "effective_date": eff_norm,
-                "exported_at": exported_at or "",
+                "exported_at": exported_at,
             }
         )
 

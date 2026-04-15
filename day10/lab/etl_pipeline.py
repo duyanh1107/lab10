@@ -30,6 +30,8 @@ from quality.expectations import run_expectations
 from transform.cleaning_rules import clean_rows, load_raw_csv, write_cleaned_csv, write_quarantine_csv
 
 load_dotenv()
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent
 RAW_DEFAULT = ROOT / "data" / "raw" / "policy_export_dirty.csv"
@@ -133,8 +135,23 @@ def cmd_embed_internal(cleaned_csv: Path, *, run_id: str, log) -> bool:
         import chromadb
         from chromadb.utils import embedding_functions
     except ImportError:
-        log("ERROR: chromadb chưa cài. pip install -r requirements.txt")
-        return False
+        rows = load_raw_csv(cleaned_csv)
+        snapshot_path = ART / "logs" / f"embed_snapshot_{run_id.replace(':', '-')}.json"
+        snapshot_path.write_text(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    "embedding_backend": "local_snapshot_fallback",
+                    "count": len(rows),
+                    "rows": rows,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        log(f"WARN: chromadb not installed -> wrote local snapshot {snapshot_path.relative_to(ROOT)}")
+        return True
 
     db_path = os.environ.get("CHROMA_DB_PATH", str(ROOT / "chroma_db"))
     collection_name = os.environ.get("CHROMA_COLLECTION", "day10_kb")

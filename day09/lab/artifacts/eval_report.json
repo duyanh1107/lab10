@@ -1,0 +1,52 @@
+{
+  "generated_at": "2026-04-15T16:01:15.668646",
+  "day08_single_agent": {
+    "total_questions": 10,
+    "avg_confidence": null,
+    "avg_latency_ms": null,
+    "abstain_rate": "2/10 (20%)",
+    "multi_hop_accuracy": "not directly instrumented in Day 08",
+    "completeness_avg": 4.0,
+    "context_recall_avg": 5.0
+  },
+  "day09_multi_agent": {
+    "total_traces": 30,
+    "routing_distribution": {
+      "retrieval_worker": "16/30 (53%)",
+      "policy_tool_worker": "14/30 (46%)"
+    },
+    "avg_confidence": 0.611,
+    "avg_latency_ms": 1,
+    "mcp_usage_rate": "14/30 (46%)",
+    "hitl_rate": "4/30 (13%)",
+    "top_sources": [
+      [
+        "access_control_sop.txt",
+        16
+      ],
+      [
+        "it_helpdesk_faq.txt",
+        14
+      ],
+      [
+        "sla_p1_2026.txt",
+        12
+      ],
+      [
+        "policy_refund_v4.txt",
+        10
+      ],
+      [
+        "hr_leave_policy.txt",
+        10
+      ]
+    ]
+  },
+  "analysis": {
+    "routing_visibility": "Day 09 có route_reason cho từng câu nên debug dễ hơn Day 08.",
+    "latency_delta": "n/a (Day 08 baseline did not log latency)",
+    "accuracy_delta": "Day 08 completeness baseline: 4.0/5; Day 09 emphasizes traceability over scorecard-style grading",
+    "debuggability": "Multi-agent: có thể test từng worker độc lập. Single-agent: không thể.",
+    "mcp_benefit": "Day 09 có thể extend capability qua MCP không cần sửa core. Day 08 phải hard-code."
+  }
+}

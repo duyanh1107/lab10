@@ -112,5 +112,33 @@ def run_expectations(cleaned_rows: List[Dict[str, Any]]) -> Tuple[List[Expectati
         )
     )
 
+    # E7: exported_at phải là ISO datetime.
+    bad_exported = [
+        r
+        for r in cleaned_rows
+        if not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$", (r.get("exported_at") or "").strip())
+    ]
+    ok7 = len(bad_exported) == 0
+    results.append(
+        ExpectationResult(
+            "exported_at_iso_datetime",
+            ok7,
+            "halt",
+            f"non_iso_exported_at_rows={len(bad_exported)}",
+        )
+    )
+
+    # E8: chunk_id phải unique sau clean để idempotent upsert không bị ghi đè sai.
+    ids = [r.get("chunk_id", "") for r in cleaned_rows]
+    ok8 = len(ids) == len(set(ids))
+    results.append(
+        ExpectationResult(
+            "chunk_id_unique",
+            ok8,
+            "warn",
+            f"duplicate_chunk_ids={len(ids) - len(set(ids))}",
+        )
+    )
+
     halt = any(not r.passed and r.severity == "halt" for r in results)
     return results, halt

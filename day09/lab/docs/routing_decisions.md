@@ -1,121 +1,42 @@
-# Routing Decisions Log — Lab Day 09
+# Routing Decisions Log - Lab Day 09
 
-**Nhóm:** ___________  
-**Ngày:** ___________
+## Decision 1
 
-> **Hướng dẫn:** Ghi lại ít nhất **3 quyết định routing** thực tế từ trace của nhóm.
-> Không ghi giả định — phải từ trace thật (`artifacts/traces/`).
-> 
-> Mỗi entry phải có: task đầu vào → worker được chọn → route_reason → kết quả thực tế.
+- Task: `SLA xử lý ticket P1 là bao lâu?`
+- Route: `retrieval_worker`
+- Reason: `knowledge retrieval keyword detected`
+- Workers: `retrieval_worker -> synthesis_worker`
+- Result: returns the P1 first-response and resolution timings from `sla_p1_2026.txt`
 
----
+Why it makes sense: this is a direct evidence lookup with no policy exception or external tool requirement.
 
-## Routing Decision #1
+## Decision 2
 
-**Task đầu vào:**
-> _________________
+- Task: `Khách hàng Flash Sale yêu cầu hoàn tiền vì sản phẩm lỗi được không?`
+- Route: `policy_tool_worker`
+- Reason: `policy/access keyword detected`
+- Workers: `retrieval_worker -> policy_tool_worker -> synthesis_worker`
+- MCP tools: `search_kb`
+- Result: answer blocks refund because Flash Sale is an explicit exception in the refund policy
 
-**Worker được chọn:** `___________________`  
-**Route reason (từ trace):** `___________________`  
-**MCP tools được gọi:** _________________  
-**Workers called sequence:** _________________
+Why it makes sense: the answer depends on an exception rule, not just a factual lookup.
 
-**Kết quả thực tế:**
-- final_answer (ngắn): _________________
-- confidence: _________________
-- Correct routing? Yes / No
+## Decision 3
 
-**Nhận xét:** _(Routing này đúng hay sai? Nếu sai, nguyên nhân là gì?)_
+- Task: `Contractor cần Admin Access Level 3 để khắc phục P1 khẩn cấp. Quy trình là gì?`
+- Route: `policy_tool_worker`
+- Reason: `policy/access keyword detected`
+- Workers: `retrieval_worker -> policy_tool_worker -> synthesis_worker`
+- MCP tools: `search_kb`, `check_access_permission`, `get_ticket_info`
+- Result: answer states that Level 3 still needs Line Manager, IT Admin, and IT Security and has no emergency bypass
 
-_________________
+Why it makes sense: this combines access-control rules with incident context, so the policy worker should own it.
 
----
+## Routing Summary
 
-## Routing Decision #2
+Current routing logic favors:
+- retrieval for SLA, FAQ, HR, and document lookup
+- policy worker for refund/access/exception questions
+- human review for risky unknown error-code requests
 
-**Task đầu vào:**
-> _________________
-
-**Worker được chọn:** `___________________`  
-**Route reason (từ trace):** `___________________`  
-**MCP tools được gọi:** _________________  
-**Workers called sequence:** _________________
-
-**Kết quả thực tế:**
-- final_answer (ngắn): _________________
-- confidence: _________________
-- Correct routing? Yes / No
-
-**Nhận xét:**
-
-_________________
-
----
-
-## Routing Decision #3
-
-**Task đầu vào:**
-> _________________
-
-**Worker được chọn:** `___________________`  
-**Route reason (từ trace):** `___________________`  
-**MCP tools được gọi:** _________________  
-**Workers called sequence:** _________________
-
-**Kết quả thực tế:**
-- final_answer (ngắn): _________________
-- confidence: _________________
-- Correct routing? Yes / No
-
-**Nhận xét:**
-
-_________________
-
----
-
-## Routing Decision #4 (tuỳ chọn — bonus)
-
-**Task đầu vào:**
-> _________________
-
-**Worker được chọn:** `___________________`  
-**Route reason:** `___________________`
-
-**Nhận xét: Đây là trường hợp routing khó nhất trong lab. Tại sao?**
-
-_________________
-
----
-
-## Tổng kết
-
-### Routing Distribution
-
-| Worker | Số câu được route | % tổng |
-|--------|------------------|--------|
-| retrieval_worker | ___ | ___% |
-| policy_tool_worker | ___ | ___% |
-| human_review | ___ | ___% |
-
-### Routing Accuracy
-
-> Trong số X câu nhóm đã chạy, bao nhiêu câu supervisor route đúng?
-
-- Câu route đúng: ___ / ___
-- Câu route sai (đã sửa bằng cách nào?): ___
-- Câu trigger HITL: ___
-
-### Lesson Learned về Routing
-
-> Quyết định kỹ thuật quan trọng nhất nhóm đưa ra về routing logic là gì?  
-> (VD: dùng keyword matching vs LLM classifier, threshold confidence cho HITL, v.v.)
-
-1. ___________________
-2. ___________________
-
-### Route Reason Quality
-
-> Nhìn lại các `route_reason` trong trace — chúng có đủ thông tin để debug không?  
-> Nếu chưa, nhóm sẽ cải tiến format route_reason thế nào?
-
-_________________
+The most important implementation choice was keeping `route_reason` short but explicit enough to tell whether the supervisor matched a policy pattern, a retrieval pattern, or a risky fallback.
